@@ -214,14 +214,15 @@ Downside: prose and code are in separate files; they can drift out of sync.
 Official HTML generator from the Lean core team.
 Produces interactive HTML with hoverable types and proof states.
 Removed due to two interlocking bugs on macOS:
+
 - Lake sets `MACOSX_DEPLOYMENT_TARGET=99.0` when invoking the toolchain's clang;
   that sentinel value causes the link step to fail with exit code 255.
 - The resulting link command for a Mathlib-importing executable exceeds macOS
   ARG_MAX (1 MB); passing object files via an LLVM @file response file silently
   truncates above ~1.4 MB.
-A workaround exists (batch llvm-ar archive + manual link), but it's fragile.
-The rendered HTML was also less readable than the blueprint PDF.
-→ Should file a bug with leanprover/lean4 (Lake component); see "Bugs to File".
+  A workaround exists (batch llvm-ar archive + manual link), but it's fragile.
+  The rendered HTML was also less readable than the blueprint PDF.
+  → Should file a bug with leanprover/lean4 (Lake component); see "Bugs to File".
 
 **Alectryon + LeanInk (investigated, not viable)**
 Literate proof tool from the Coq ecosystem; Lean 4 support requires LeanInk.
@@ -234,9 +235,9 @@ than clean prose paragraphs.
 
 **LiterateLean (`tani/literate-lean`, v1.1.1, updated 2026-03-12)**
 A Lean 4 syntax extension that inverts the Alectryon model: prose is the default;
-Lean code lives in fenced ` ```lean ``` ` blocks.  The source file is valid
+Lean code lives in fenced ` ```lean ``` ` blocks. The source file is valid
 Markdown, so `pandoc` can render it directly to PDF or HTML without any separate
-build step.  Supports Lean 4.29.0 (compatible with this project).
+build step. Supports Lean 4.29.0 (compatible with this project).
 
 Pro: single source of truth; pandoc PDF rendering is clean (prose, headings,
 code blocks styled separately); compatible with current toolchain.
@@ -249,9 +250,12 @@ Demo PDF generated at `/tmp/literatelean_demo/demo.pdf`.
 
 ### Current status
 
-Sticking with LeanBlueprint PDF for now.  If the prose/code sync problem becomes
+Sticking with LeanBlueprint PDF for now. If the prose/code sync problem becomes
 painful, LiterateLean is the most viable single-source option.
 
 ## TODO List
 
 - Add as many references to previous publications as possible
+- QAM implementation in some DSL for quantum computing
+- Use special FCA algo to come up with lattice (with no counts)
+-
