@@ -121,10 +121,36 @@ Before we dive into the proof, let's recall how AM works. Suppose you're
 studying English past tense formation and you have a database of verbs with
 known past tenses.
 
+### Why AM is binary at classification time
+
+You may know that AM classifiers routinely handle **nominal** (multi-valued)
+attributes — vowel height with values {high, mid, low}, place of articulation
+with values {labial, coronal, dorsal}, and so on. So why does this proof treat
+everything as binary?
+
+The answer is that the binarisation happens automatically at the moment of
+classification. When you present a test item to the classifier, you compare it
+attribute by attribute against every exemplar in the database. For each
+attribute, the outcome of that comparison is a simple **match or mismatch**: the
+exemplar either agrees with the test item on that attribute or it doesn't. A
+nominal attribute with ten possible values still produces a single bit of
+information per exemplar — "same as the test item" or "different."
+
+For example, suppose an attribute is vowel quality with values {i, e, a, o, u}
+and the test item has vowel quality *a*. Each exemplar is then classified as
+either *matches on vowel quality* (its value is also *a*) or *does not match*.
+That match/mismatch distinction is exactly a binary feature.
+
+So by the time AM's algorithm runs, every attribute has already been collapsed
+to a 0/1 value relative to the test item. The binary feature model used
+throughout this proof is not a simplification — it is precisely the
+representation that exists at classification time.
+
 ### The setup
 
 **Exemplars** are your data points. Each has:
-- A set of **features** (binary: a feature is either present or absent)
+- A set of **features** (binary relative to the test item: either this exemplar
+  matches the test item on this attribute, or it doesn't)
 - An **outcome** (the classification — e.g., "regular -ed" vs. "irregular")
 
 | Word | mono-syll. | voiced-final | alveolar-final | high-freq | irregular | Outcome |
@@ -668,8 +694,39 @@ been checked by a computer proof assistant. There are no "hand-waving" gaps.
 
 No! The hardness result is about *exact* scoring when the database and query
 are adversarially designed (i.e., worst-case inputs). Real linguistic databases
-have structure that algorithms can exploit, and in practice AM runs fine on
-reasonable data.
+have structure that makes the worst case very unlikely to arise. Three concrete
+properties are worth naming:
+
+**1. The match set M is bounded by database size, not feature-space size.**
+The representation theorem (Section 5 of the Appendix; proved as part of this
+project) rewrites the total score as a sum over M rather than over all $2^{|\tau|}$
+feature subsets. There can be at most one fingerprint per exemplar, so $|M| \leq |D|$.
+A database of 500 verbs with 30 binary features has at most 500 terms to sum
+over — not the $2^{30} \approx 10^9$ that the worst case would require. The
+hard instances in the proof need carefully constructed databases where each of
+those 500 fingerprints creates a maximally complex homogeneity problem; real
+corpora don't work that way.
+
+**2. Sparse databases leave most of the lattice empty.**
+The lattice of feature subsets has $2^{|\tau|}$ nodes, but only the nodes with
+non-empty support $\sigma(p)$ require any real computation — empty nodes are
+immediately non-homogeneous. If the database has $k$ exemplars, at most $k$
+nodes can have non-empty support. Every other node can be pruned at zero cost.
+The adversarial construction in the proof is specifically designed to make those
+$k$ non-empty nodes interact badly with each other; typical linguistic data has
+far simpler interactions.
+
+**3. Linguistically motivated features tend to create clean homogeneous regions.**
+The worst-case instances require a family of sets $\{S_1,\ldots,S_k\}$ that
+covers the feature space in a maximally tangled way — every smallish feature
+subset fits inside at least one $S_i$, making $c_x = 0$ for all fingerprints
+and forcing the algorithm to explore deep into the lattice before finding
+anything. In real AM studies, features are chosen precisely because they
+*predict* the outcome: alveolar-final consonants are strong predictors of
+regular past tense, high-frequency verbs cluster by morphological class, and
+so on. This means homogeneous regions tend to appear at coarse granularities
+(few features needed to separate the outcomes), and the computation terminates
+early rather than having to descend to fine-grained subsets.
 
 But the result does explain why:
 - **Exact AM scoring is not parallelizable in an obvious way** — the problem is
