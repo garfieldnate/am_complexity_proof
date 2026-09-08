@@ -196,7 +196,42 @@ AM/
     isHomogeneous_iff         — key characterization of homogeneity in the constructed DB
     c_xA_counting             — c_{x_A} + |⋃℘| = 2^n
     exact_AM_scoring_is_hard  — the main theorem
+
+  Distributed.lean            — distributed-lattice space/time savings (Chapter 7)
+    σ_union / σ_split         — product decomposition σ(s∪t) = σ(s) ∩ σ(t)
+    conservation              — Σ multiplicities = 2^|τ|
+    card_supracontexts_le_pow_D  — N ≤ 2^|D|  ("occurrences, not variables")
+    compression               — ρ = 2^|τ|/N ≥ 2^{|τ|−|D|}
+    mult_factor               — two-block multiplicative count factorization
+    exists_no_savings         — adversarial worst case: N = 2^|τ|
+  Concepts.lean               — the exact FCA bridge
+    galois / isExtent_σ       — the support/intent Galois connection
+    N_eq_card_concepts        — N = number of formal concepts (non-empty extent)
 ```
+
+---
+
+## Beyond the hardness proof
+
+The hardness result is worst-case. Three follow-on pieces explore the *typical*
+case and its consequences — all reachable from, and consistent with, the #P-hardness above:
+
+- **`blueprint/` Chapter 7 — distributed-lattice savings (formalized).** Why the
+  practical AM algorithm is usually far cheaper than 2^n, governed by a single
+  quantity N = number of distinct supracontexts = number of formal concepts. The
+  structural claims are machine-checked (`AM/Distributed.lean`, `AM/Concepts.lean`);
+  the average-case count is imported from the FCA literature (Sakurai 2021).
+
+- **`qam/` — Quantum Analogical Modeling (Qiskit).** A runnable demo of Skousen's
+  quantum reformulation: superposition over all 2^n supracontexts, a homogeneity
+  oracle, and the Born rule reproducing AM's squared-count rule. It *samples* a
+  prediction, so it does not contradict #P-hardness of exact scoring.
+
+- **`sampling/` — classical exact samplers + the JVV wall.** Biologically-plausible
+  non-Monte-Carlo samplers (winner-take-all, associative recall, self-reducible),
+  an efficient distributed-lattice path (cost ~N, not 2^n), and `JVV.md`: a
+  Jerrum–Valiant–Vazirani argument that no efficient exact sampler exists on all
+  datasets unless NP=RP — the same wall, from the sampling side.
 
 ---
 

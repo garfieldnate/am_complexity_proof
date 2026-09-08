@@ -256,6 +256,15 @@ painful, LiterateLean is the most viable single-source option.
 ## TODO List
 
 - Add as many references to previous publications as possible
-- QAM implementation in some DSL for quantum computing
-- Use special FCA algo to come up with lattice (with no counts)
+- [DONE] QAM implementation in some DSL for quantum computing
+  → `qam/` (Qiskit): superposition over supracontexts + Born-rule squaring,
+    verified against classical AM. See also `sampling/` for classical exact
+    samplers and `sampling/JVV.md` for why efficient exact sampling hits the
+    #P wall (NP=RP) — the reconciliation with this repo's hardness proof.
+- [PARTIAL] Use special FCA algo to come up with lattice (with no counts)
+  → the FCA bridge is formalized (`AM/Concepts.lean`: distinct supracontexts =
+    formal concepts, N = #concepts) and a distributed-lattice enumeration with
+    multiplicities is demonstrated (`sampling/bio_samplers.py:distributed_supracontexts`,
+    cost ~N not 2^n). A polynomial-delay concept-enumeration (Next-Closure) to
+    replace the 2^{block} sub-lattice scan is the remaining piece.
 -

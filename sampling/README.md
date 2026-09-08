@@ -9,7 +9,8 @@ classical algorithm) can be *efficient* on every dataset.
 
 ```bash
 cd sampling
-python3 bio_samplers.py     # pure standard library, no dependencies
+python3 bio_samplers.py      # the samplers + a small efficiency demo
+python3 scaling_demo.py      # exact scoring of a 2^40-supracontext problem in ms
 ```
 
 Expected (toy dataset, AM prediction A : B = 6 : 1):
