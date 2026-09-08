@@ -247,3 +247,109 @@ theorem exists_no_savings (τ : Finset α) (o : β) :
   unfold N supracontexts
   rw [Finset.filter_true_of_mem hNonempty, Finset.card_image_of_injOn hInj,
       lattice, Finset.card_powerset]
+
+/-! ### Model reconciliation: distributed soundness for the demo/QAM score
+
+The Qiskit demo (`qam/`) and the classical samplers (`sampling/`) compute a
+*quadratic, deterministic-homogeneity* AM score: a supracontext `m` contributes
+`|σ(m)|²` to outcome `o` when `σ(m)` is non-empty and unanimously `o`.  This
+differs from `totalScore` (which is linear and uses Johnsen–Johansson
+δ-homogeneity), so the two are not the same function.  We reconcile the demo
+model with the Lean development in two honest ways:
+
+* `flatScore_eq_distributed` — the flat score over `℘(τ)` equals the *distributed*
+  score summed over the product of two feature sub-lattices with supports
+  combined by intersection.  This is the machine-checked version of the Python
+  assertion `efficient_scores == classical_scores`, and it rests on `σ_union`.
+* `isDetHomogeneous_imp_isHomogeneous` — deterministic homogeneity implies
+  δ-homogeneity, so the demo's kept supracontexts lie inside the analogical set.
+-/
+
+/-- On disjoint blocks `s, t`, splitting `m = (m∩s) ∪ (m∩t)` recovers each block. -/
+private theorem union_inter_left {s t a b : Finset α} (hst : Disjoint s t)
+    (ha : a ⊆ s) (hb : b ⊆ t) : (a ∪ b) ∩ s = a := by
+  rw [Finset.union_inter_distrib_right, Finset.inter_eq_left.mpr ha,
+      Finset.disjoint_iff_inter_eq_empty.mp (hst.symm.mono_left hb), Finset.union_empty]
+
+private theorem union_inter_right {s t a b : Finset α} (hst : Disjoint s t)
+    (ha : a ⊆ s) (hb : b ⊆ t) : (a ∪ b) ∩ t = b := by
+  rw [Finset.union_inter_distrib_right, Finset.inter_eq_left.mpr hb,
+      Finset.disjoint_iff_inter_eq_empty.mp (hst.mono_left ha), Finset.empty_union]
+
+/-- **Powerset splits over disjoint blocks.**  A sum over `℘(s ∪ t)` equals the
+    same sum reindexed over `℘(s) × ℘(t)` via `m ↦ (m∩s, m∩t)` (inverse
+    `(a,b) ↦ a∪b`).  Pure combinatorics — this is the lattice bijection
+    `℘(τ) ≅ ∏ ℘(τ_i)` at the level of sums. -/
+theorem powerset_sum_split {M : Type*} [AddCommMonoid M] {s t : Finset α}
+    (hst : Disjoint s t) (f : Finset α → M) :
+    (s ∪ t).powerset.sum f
+      = (s.powerset ×ˢ t.powerset).sum (fun p => f (p.1 ∪ p.2)) := by
+  have himg : (s ∪ t).powerset
+      = (s.powerset ×ˢ t.powerset).image (fun p => p.1 ∪ p.2) := by
+    ext m
+    simp only [Finset.mem_powerset, Finset.mem_image, Finset.mem_product]
+    constructor
+    · intro hm
+      exact ⟨(m ∩ s, m ∩ t),
+             ⟨Finset.inter_subset_right, Finset.inter_subset_right⟩,
+             by rw [← Finset.inter_union_distrib_left, Finset.inter_eq_left.mpr hm]⟩
+    · rintro ⟨⟨a, b⟩, ⟨ha, hb⟩, rfl⟩
+      exact Finset.union_subset (ha.trans Finset.subset_union_left)
+                                (hb.trans Finset.subset_union_right)
+  have inj : ∀ p ∈ s.powerset ×ˢ t.powerset, ∀ q ∈ s.powerset ×ˢ t.powerset,
+      p.1 ∪ p.2 = q.1 ∪ q.2 → p = q := by
+    rintro ⟨a, b⟩ hp ⟨a', b'⟩ hq h
+    simp only [Finset.mem_product, Finset.mem_powerset] at hp hq
+    have e1 : a = a' := by
+      have hh : (a ∪ b) ∩ s = (a' ∪ b') ∩ s := by rw [h]
+      rwa [union_inter_left hst hp.1 hp.2, union_inter_left hst hq.1 hq.2] at hh
+    have e2 : b = b' := by
+      have hh : (a ∪ b) ∩ t = (a' ∪ b') ∩ t := by rw [h]
+      rwa [union_inter_right hst hp.1 hp.2, union_inter_right hst hq.1 hq.2] at hh
+    exact Prod.ext_iff.mpr ⟨e1, e2⟩
+  rw [himg, Finset.sum_image inj]
+
+/-- The score a single support set `E` contributes to outcome `o`:
+    `|E|²` if `E` is non-empty and unanimously `o`, else `0` (the deterministic
+    quadratic rule of the demo/QAM). -/
+noncomputable def combScore (D : Database α β) (o : β) (E : Finset (Exemplar α β)) : ℕ :=
+  if E.Nonempty ∧ ∀ d ∈ E, d.outcome = o then E.card ^ 2 else 0
+
+/-- The flat AM score: `Σ_{m ⊆ τ} combScore(σ(m))`. -/
+noncomputable def flatScore (τ : Finset α) (D : Database α β) (o : β) : ℕ :=
+  (lattice τ).sum (fun m => combScore D o (σ D m))
+
+/-- **Distributed soundness.**  The flat score over `℘(s ∪ t)` equals the score
+    summed over the product of the two sub-lattices `℘(s) × ℘(t)`, with the
+    supports combined by intersection (`σ_union`).  This is the Lean analogue of
+    the Python `efficient_scores == classical_scores`: the distributed algorithm
+    computes exactly the flat score. -/
+theorem flatScore_eq_distributed {s t : Finset α} (hst : Disjoint s t)
+    (D : Database α β) (o : β) :
+    flatScore (s ∪ t) D o
+      = (s.powerset ×ˢ t.powerset).sum
+          (fun p => combScore D o (σ D p.1 ∩ σ D p.2)) := by
+  rw [flatScore, lattice, powerset_sum_split hst]
+  refine Finset.sum_congr rfl ?_
+  rintro ⟨a, b⟩ _
+  rw [σ_union]
+
+/-- Deterministic homogeneity: `σ(m)` is non-empty and unanimous on its outcome. -/
+def IsDetHomogeneous (D : Database α β) (m : Finset α) : Prop :=
+  (σ D m).Nonempty ∧ ∃ o, ∀ d ∈ σ D m, d.outcome = o
+
+/-- **Model bridge.**  Deterministic homogeneity implies Johnsen–Johansson
+    homogeneity: the demo/QAM supracontexts are a subset of the analogical set
+    `A`.  (The converse fails — a nondeterministic supracontext with `δ` constant
+    but positive is δ-homogeneous yet not deterministic — which is why the two
+    scores are different functions.) -/
+theorem isDetHomogeneous_imp_isHomogeneous {τ : Finset α} {D : Database α β}
+    {m : Finset α} (h : IsDetHomogeneous D m) : IsHomogeneous τ D m := by
+  obtain ⟨hne, o, ho⟩ := h
+  refine ⟨hne, fun n _hn hmn hnne => ?_⟩
+  have hsub : σ D n ⊆ σ D m := σ_antitone hmn
+  have hδn : δ D n = 0 := by
+    rw [δ_eq_zero_iff]; intro r hr s hs; rw [ho r (hsub hr), ho s (hsub hs)]
+  have hδm : δ D m = 0 := by
+    rw [δ_eq_zero_iff]; intro r hr s hs; rw [ho r hr, ho s hs]
+  rw [hδn, hδm]

@@ -981,6 +981,53 @@ ultimately bottleneck at the $\#P$-hard computation of $c_x$
 (Chapter~5), which is why the adversarial datasets of
 Theorem~\ref{thm:adversarial} exist.
 
+\section{Model reconciliation: the distributed score is sound}
+
+The reference implementations (\texttt{qam/}, \texttt{sampling/}) compute a
+\emph{quadratic, deterministic-homogeneity} score --- a supracontext $m$
+contributes $|\sigma(m)|^2$ to outcome $o$ when $\sigma(m)$ is non-empty and
+unanimously $o$.  This is a different function from $\mathsf{totalScore}$ (which
+is linear and uses $\delta$-homogeneity), so the two are not equal.  Two clean
+statements reconcile the implementations with the formal model.
+
+\begin{definition}[Deterministic-homogeneity quadratic score]
+  \label{def:flatScore}
+  \lean{flatScore}
+  \leanok
+  \uses{def:supra-content}
+  $\mathsf{combScore}(E,o)=|E|^2$ if $E\neq\emptyset$ and every exemplar of $E$
+  has outcome $o$, else $0$; and
+  $\mathsf{flatScore}(\tau,D,o)=\sum_{m\subseteq\tau}\mathsf{combScore}(\sigma(m),o)$.
+\end{definition}
+
+\begin{theorem}[Distributed soundness]
+  \label{thm:flatscore-distributed}
+  \lean{flatScore_eq_distributed}
+  \leanok
+  \uses{def:flatScore, thm:product-decomp}
+  For disjoint feature blocks $s,t$,
+  \[
+    \mathsf{flatScore}(s\cup t, D, o)
+    = \sum_{(a,b)\in\wp(s)\times\wp(t)}
+        \mathsf{combScore}\bigl(\sigma(a)\cap\sigma(b),\,o\bigr).
+  \]
+  The flat score equals the distributed score summed over the product of the two
+  sub-lattices with supports combined by intersection --- the machine-checked
+  form of the implementation's \texttt{efficient\_scores == classical\_scores},
+  resting on the product decomposition (Theorem~\ref{thm:product-decomp}).
+\end{theorem}
+
+\begin{theorem}[Model bridge]
+  \label{thm:dethom-bridge}
+  \lean{isDetHomogeneous_imp_isHomogeneous}
+  \leanok
+  Deterministic homogeneity ($\sigma(m)$ non-empty and unanimous) implies
+  Johnsen--Johansson homogeneity, so the implementations' supracontexts lie
+  inside the analogical set $A$.  The converse fails (a nondeterministic
+  supracontext with $\delta$ constant but positive is $\delta$-homogeneous yet
+  not deterministic), which is exactly why the two scores differ.
+\end{theorem}
+
 \section{Formalization status}
 
 \emph{Lean source: \texttt{CountUnionFamilyPowersetsProof/AM/Distributed.lean}
@@ -1007,6 +1054,10 @@ The following are formalized and \texttt{sorry}-free:
   \item Corollary~\ref{cor:lattice-factor} (two-block multiplicative count
         factorization, \texttt{mult\_factor}), the $k=2$ case whose iterate is
         the general product factorization.
+  \item Theorem~\ref{thm:flatscore-distributed} (distributed soundness of the
+        deterministic quadratic score, \texttt{flatScore\_eq\_distributed}) and
+        Theorem~\ref{thm:dethom-bridge} (the model bridge,
+        \texttt{isDetHomogeneous\_imp\_isHomogeneous}).
 \end{itemize}
 
 Every structural claim of this chapter is thus machine-checked; only the
