@@ -90,6 +90,91 @@ def _weight(size):
 
 
 # ---------------------------------------------------------------------------
+# Efficient scoring via the distributed lattice (product + merge)
+# ---------------------------------------------------------------------------
+# The samplers above enumerate every homogeneous supracontext (up to 2^n of
+# them).  The routine below instead computes the exact scores with cost governed
+# by the number of DISTINCT supracontexts N (<= 2^{#exemplars}), not by 2^n, by
+# using the product decomposition proved in blueprint Chapter 7:
+#     members(G) = intersection over feature-blocks b of members(G ∩ block_b),
+# and multiplicities multiply per block (AM/Distributed.lean: `σ_union`,
+# `mult_factor`).  Identical member-sets are merged and counted, never
+# re-expanded — so on favourable (low-N) data this is efficient even for large n.
+
+def _col_masks(test, data):
+    """Feature i -> bitmask of exemplar indices that agree with `test` on i."""
+    cols = []
+    for i in range(len(test)):
+        mask = 0
+        for j, (x, _o) in enumerate(data):
+            if x[i] == test[i]:
+                mask |= 1 << j
+        cols.append(mask)
+    return cols
+
+
+def _blocks(n, block_size):
+    return [range(s, min(s + block_size, n)) for s in range(0, n, block_size)]
+
+
+def distributed_supracontexts(test, data, block_size=5):
+    """
+    All distinct supracontexts with multiplicities, as {member-set bitmask: mult}
+    with sum of multiplicities = 2^n.  Returns (dict, peak) where `peak` is the
+    largest intermediate table (the space actually used).
+    """
+    m = len(data)
+    full = (1 << m) - 1
+    cols = _col_masks(test, data)
+
+    combined = {full: 1}          # empty selection -> all exemplars, once
+    peak = 1
+    for block in _blocks(len(test), block_size):
+        block = list(block)
+        sub = defaultdict(int)    # this block's 2^{|block|} sub-supracontexts
+        for r in range(len(block) + 1):
+            for combo in combinations(block, r):
+                mem = full
+                for i in combo:
+                    mem &= cols[i]
+                sub[mem] += 1
+        nxt = defaultdict(int)    # product-merge with the running table
+        for mem1, c1 in combined.items():
+            for mem2, c2 in sub.items():
+                nxt[mem1 & mem2] += c1 * c2
+        combined = dict(nxt)
+        peak = max(peak, len(sub), len(combined))
+    return combined, peak
+
+
+def efficient_scores(test, data, block_size=5):
+    """Exact AM scores, computed in cost ~O(distinct supracontexts), not O(2^n)."""
+    outcome_of = [o for _x, o in data]
+    combined, _peak = distributed_supracontexts(test, data, block_size)
+    scores = defaultdict(int)
+    for mem, mult in combined.items():
+        size = mem.bit_count()
+        if size == 0:
+            continue
+        outs = {outcome_of[j] for j in range(len(data)) if (mem >> j) & 1}
+        if len(outs) == 1:                       # deterministic-homogeneous
+            scores[next(iter(outs))] += mult * size * size
+    return dict(scores)
+
+
+def efficient_sample(scores, rng):
+    """One exact draw from the (efficiently computed) outcome distribution."""
+    Z = sum(scores.values())
+    r = rng.randrange(Z)
+    acc = 0
+    for o in sorted(scores):
+        acc += scores[o]
+        if r < acc:
+            return o
+    raise AssertionError("unreachable")
+
+
+# ---------------------------------------------------------------------------
 # 1. Winner-take-all + noise  (Gumbel-max)
 # ---------------------------------------------------------------------------
 def gumbel_wta(good, rng):
@@ -162,6 +247,19 @@ def _empirical(sampler, draws, rng):
     return {o: counts[o] / draws for o in sorted(counts)}
 
 
+# A large-n, few-exemplar dataset: n=12 features but only 4 exemplars, so the
+# number of distinct supracontexts is N <= 2^4 = 16 << 2^12 = 4096
+# (the "occurrences, not variables" bound, AM/Distributed.lean:
+# card_supracontexts_le_pow_D).  The distributed lattice materialises ~N, not 2^n.
+BIG_TEST = (1,) * 12
+BIG_DATA = [
+    ((1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0), "A"),
+    ((1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0), "A"),
+    ((1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1), "B"),
+    ((1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "B"),
+]
+
+
 def main():
     n = len(TEST)
     good = homogeneous_supracontexts(TEST, DATA)
@@ -193,7 +291,30 @@ def main():
         print(f"{name}: {line}   (max |emp−target| = {err:.4f} over {draws:,} draws)")
         assert err < 0.01, f"{name} deviates from AM by {err}"
 
-    print("\nAll three exact samplers reproduce classical AM ✓")
+    # The efficient path: exact scores via the distributed lattice, then sample.
+    eff = efficient_scores(TEST, DATA)
+    assert eff == scores, f"efficient scores {eff} != brute {scores}"
+    rng = random.Random(20260907)
+    emp = _empirical(lambda r: efficient_sample(eff, r), draws, rng)
+    line = ", ".join(f"{o}={emp.get(o, 0.0):.4f}" for o in outcomes)
+    print(f"efficient (distributed): {line}   (exact scores {eff} == brute ✓)")
+
+    print("\nAll samplers reproduce classical AM ✓")
+
+    # ---- large n, small N: the distributed lattice avoids 2^n --------------
+    print("\n--- large-n / small-N demo (n=12 features, 4 exemplars) ---")
+    brute = classical_scores(BIG_TEST, BIG_DATA)
+    eff_big = efficient_scores(BIG_TEST, BIG_DATA)
+    assert eff_big == brute, f"{eff_big} != {brute}"
+    combined, peak = distributed_supracontexts(BIG_TEST, BIG_DATA)
+    distinct = sum(1 for mem in combined if mem != 0)
+    Zb = sum(brute.values())
+    print(f"exact AM scores          : {brute}   "
+          + ", ".join(f"{o}={brute[o] / Zb:.4f}" for o in sorted(brute)))
+    print(f"distributed == brute     : {eff_big == brute} ✓")
+    print(f"full lattice size 2^n    : {2 ** len(BIG_TEST):,}")
+    print(f"distinct supracontexts N : {distinct}      (bound 2^#exemplars = {2 ** len(BIG_DATA)})")
+    print(f"peak table materialised  : {peak}      → the lattice was never expanded to 2^n")
 
 
 if __name__ == "__main__":
