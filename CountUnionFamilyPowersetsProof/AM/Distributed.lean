@@ -353,3 +353,72 @@ theorem isDetHomogeneous_imp_isHomogeneous {τ : Finset α} {D : Database α β}
   have hδm : δ D m = 0 := by
     rw [δ_eq_zero_iff]; intro r hr s hs; rw [ho r hr, ho s hs]
   rw [hδn, hδm]
+
+/-! ### The k-block iterate
+
+`flatScore_eq_distributed` splits one block off; iterating over a list of
+pairwise-disjoint feature blocks gives the full distributed algorithm, which
+threads the running support-intersection block by block (the Weka
+`DistributedLattice`: intersect supports, one sub-lattice at a time). -/
+
+/-- `b` is disjoint from the union of a list of blocks it is disjoint from. -/
+private theorem disjoint_foldr_union {b : Finset α} :
+    ∀ {L : List (Finset α)}, (∀ x ∈ L, Disjoint b x) →
+      Disjoint b (L.foldr (· ∪ ·) ∅) := by
+  intro L
+  induction L with
+  | nil => intro _; simp
+  | cons c rest ih =>
+      intro h
+      rw [List.foldr_cons, Finset.disjoint_union_right]
+      exact ⟨h c (by simp), ih (fun x hx => h x (by simp [hx]))⟩
+
+/-- Nested form of `powerset_sum_split`: a sum over `℘(s ∪ t)` as an outer sum
+    over `℘(s)` of an inner sum over `℘(t)`. -/
+theorem powerset_sum_split_nested {M : Type*} [AddCommMonoid M] {s t : Finset α}
+    (hst : Disjoint s t) (f : Finset α → M) :
+    (s ∪ t).powerset.sum f
+      = s.powerset.sum (fun a => t.powerset.sum (fun b => f (a ∪ b))) := by
+  rw [powerset_sum_split hst, Finset.sum_product]
+
+/-- The distributed score over a list of feature blocks, threading the running
+    support-intersection `acc`: for each block, sum over its sub-lattice, and
+    intersect the block's support into `acc`.  Started from `acc = σ(∅) = D`,
+    this is exactly the Weka distributed-lattice recombination. -/
+noncomputable def distScore (D : Database α β) (o : β) :
+    List (Finset α) → Finset (Exemplar α β) → ℕ
+  | [], acc => combScore D o acc
+  | b :: rest, acc => b.powerset.sum (fun a => distScore D o rest (acc ∩ σ D a))
+
+/-- Key lemma: summing `combScore(σ(pre ∪ m))` over `m ⊆ ⋃blocks` equals the
+    threaded `distScore` started from `σ(pre)`.  Proved by induction on the
+    block list, peeling one block with `powerset_sum_split_nested` and folding
+    the support with `σ_union`. -/
+theorem flatScore_distScore_aux (D : Database α β) (o : β) (L : List (Finset α)) :
+    L.Pairwise Disjoint → ∀ (pre : Finset α),
+      (L.foldr (· ∪ ·) ∅).powerset.sum (fun m => combScore D o (σ D (pre ∪ m)))
+        = distScore D o L (σ D pre) := by
+  induction L with
+  | nil =>
+      intro _ pre
+      simp only [List.foldr_nil, Finset.powerset_empty, Finset.sum_singleton,
+                 Finset.union_empty, distScore]
+  | cons b rest ih =>
+      intro hL pre
+      obtain ⟨hb, hrest⟩ := List.pairwise_cons.mp hL
+      have hbrest : Disjoint b (rest.foldr (· ∪ ·) ∅) := disjoint_foldr_union hb
+      simp only [List.foldr_cons, distScore]
+      rw [powerset_sum_split_nested hbrest]
+      refine Finset.sum_congr rfl (fun a _ha => ?_)
+      rw [← σ_union, ← ih hrest (pre ∪ a)]
+      exact Finset.sum_congr rfl (fun m' _hm' => by rw [← Finset.union_assoc])
+
+/-- **k-block distributed soundness.**  For any list of pairwise-disjoint feature
+    blocks, the flat score over their union equals the threaded `distScore` —
+    the whole distributed algorithm (intersect supports, block by block) computes
+    exactly the flat score.  The `k = 2` case is `flatScore_eq_distributed`. -/
+theorem flatScore_eq_distScore {blocks : List (Finset α)}
+    (hb : blocks.Pairwise Disjoint) (D : Database α β) (o : β) :
+    flatScore (blocks.foldr (· ∪ ·) ∅) D o = distScore D o blocks (σ D ∅) := by
+  rw [← flatScore_distScore_aux D o blocks hb ∅, flatScore, lattice]
+  exact Finset.sum_congr rfl (fun m _ => by rw [Finset.empty_union])

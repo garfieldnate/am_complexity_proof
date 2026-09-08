@@ -1017,6 +1017,24 @@ statements reconcile the implementations with the formal model.
   resting on the product decomposition (Theorem~\ref{thm:product-decomp}).
 \end{theorem}
 
+\begin{theorem}[$k$-block iterate]
+  \label{thm:flatscore-kblock}
+  \lean{flatScore_eq_distScore}
+  \leanok
+  \uses{thm:flatscore-distributed}
+  For any list of pairwise-disjoint feature blocks $\tau_1,\dots,\tau_k$ with
+  $\tau=\bigcup_i\tau_i$,
+  \[
+    \mathsf{flatScore}(\tau, D, o) = \mathsf{distScore}(D, o, [\tau_1,\dots,\tau_k], \sigma(\emptyset)),
+  \]
+  where $\mathsf{distScore}$ threads the running support-intersection block by
+  block: for each block it sums over the sub-lattice $\wp(\tau_i)$ and intersects
+  that block's support into the accumulator (started at $\sigma(\emptyset)=D$).
+  This is the whole distributed algorithm --- the Weka \texttt{DistributedLattice}
+  recombination --- proved to compute exactly the flat score.  Theorem
+  \ref{thm:flatscore-distributed} is the $k=2$ case.
+\end{theorem}
+
 \begin{theorem}[Model bridge]
   \label{thm:dethom-bridge}
   \lean{isDetHomogeneous_imp_isHomogeneous}
@@ -1055,9 +1073,10 @@ The following are formalized and \texttt{sorry}-free:
         factorization, \texttt{mult\_factor}), the $k=2$ case whose iterate is
         the general product factorization.
   \item Theorem~\ref{thm:flatscore-distributed} (distributed soundness of the
-        deterministic quadratic score, \texttt{flatScore\_eq\_distributed}) and
-        Theorem~\ref{thm:dethom-bridge} (the model bridge,
-        \texttt{isDetHomogeneous\_imp\_isHomogeneous}).
+        deterministic quadratic score, \texttt{flatScore\_eq\_distributed}),
+        Theorem~\ref{thm:flatscore-kblock} (its $k$-block iterate,
+        \texttt{flatScore\_eq\_distScore}), and Theorem~\ref{thm:dethom-bridge}
+        (the model bridge, \texttt{isDetHomogeneous\_imp\_isHomogeneous}).
 \end{itemize}
 
 Every structural claim of this chapter is thus machine-checked; only the
