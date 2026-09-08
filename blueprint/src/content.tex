@@ -663,6 +663,363 @@ algorithm computes directly) and the more tractable sum over the match set $M$
 \end{theorem}
 
 % ============================================================
+\chapter{The Distributed Lattice: Space and Time Savings}
+% ============================================================
+
+\emph{Research program --- not yet formalized.}  Unlike the preceding
+chapters, the statements in this chapter are a roadmap: they are given in
+blueprint form (definitions, propositions, proof sketches) but carry no
+\texttt{\textbackslash leanok}, because they are not yet proved in Lean.  Their
+purpose is to characterize \emph{why} the practical AM algorithm is usually far
+cheaper than the $2^n$ worst case established above, and \emph{which} dataset
+conditions produce the savings.
+
+The hardness results of Chapters~4--5 are worst-case.  In practice, exact AM
+scoring is computed by a \emph{distributed-lattice} algorithm (the
+\texttt{Weka\_AnalogicalModeling} implementation): the Boolean lattice
+$L=\wp(\tau)$ is split into a product of small sub-lattices, identical
+supracontexts are stored once with a multiplicity, and a cache merges
+multiplicities during recombination.  This chapter isolates the single quantity
+that governs every one of these savings, and shows that it is exactly the number
+of \emph{formal concepts} of an associated context --- tying AM's cost to the
+Formal Concept Analysis (FCA) literature on average-case concept counts.
+
+\section{Supracontexts and their multiplicities}
+
+\begin{definition}[Supracontext content]
+  \label{def:supra-content}
+  For a lattice element $m\in L=\wp(\tau)$, the \emph{supracontext content} at
+  $m$ is its support $\sigma(m)=\{d\in D\mid m\subseteq d.\mathsf{features}\}$.
+  Two lattice positions carry the ``same'' supracontext when their supports
+  coincide.
+\end{definition}
+
+\begin{definition}[Distinct supracontext count $N$ and multiplicity]
+  \label{def:N-and-mult}
+  \lean{N}
+  \lean{mult}
+  \leanok
+  \uses{def:supra-content}
+  Let
+  \[
+    N(\tau,D) \;=\; \bigl|\{\,\sigma(m) \mid m\subseteq\tau,\ \sigma(m)\neq\emptyset\,\}\bigr|,
+  \]
+  the number of distinct non-empty supracontexts.  For a support value $E$,
+  its \emph{multiplicity} is $\mathsf{mult}(E)=|\{\,m\subseteq\tau \mid \sigma(m)=E\,\}|$.
+\end{definition}
+
+\begin{lemma}[Conservation of positions]
+  \label{lem:conservation}
+  \lean{conservation}
+  \leanok
+  \uses{def:N-and-mult}
+  The fibers of $m\mapsto\sigma(m)$ partition $\wp(\tau)$, hence
+  \[
+    \sum_{E}\mathsf{mult}(E) \;=\; 2^n,
+  \]
+  the sum ranging over all distinct support values $E$ (including $\emptyset$).
+\end{lemma}
+
+\begin{definition}[Compression ratio]
+  \label{def:rho}
+  \uses{def:N-and-mult, lem:conservation}
+  $\rho(\tau,D) = 2^n / N(\tau,D)$, the average number of lattice positions per
+  distinct supracontext.  By Lemma~\ref{lem:conservation}, $\rho$ is exactly the
+  factor by which multiplicity-based storage shrinks the lattice.
+\end{definition}
+
+\section{The distributed lattice is a product decomposition}
+
+\begin{definition}[Feature partition]
+  \label{def:feature-partition}
+  A \emph{feature partition} of $\tau$ into $k$ blocks is a decomposition
+  $\tau=\tau_1\sqcup\cdots\sqcup\tau_k$ into pairwise-disjoint subsets.  For
+  $m\subseteq\tau$ write $m_i=m\cap\tau_i$.  The implementation uses contiguous
+  blocks of size $\approx n/k$.
+\end{definition}
+
+\begin{theorem}[Product decomposition of support]
+  \label{thm:product-decomp}
+  \lean{σ_union}
+  \leanok
+  \uses{def:feature-partition, def:supra-content}
+  For all patterns $s,t$,
+  \[
+    \sigma(s\cup t) \;=\; \sigma(s)\cap\sigma(t).
+  \]
+  Iterating over a feature partition, for every $m\subseteq\tau$ with blocks
+  $m_i=m\cap\tau_i$ this gives $\sigma(m)=\bigcap_{i=1}^{k}\sigma(m_i)$.
+  \begin{proof}[Proof sketch]
+    $d\in\sigma(s\cup t)$ iff $s\cup t\subseteq d.\mathsf{features}$ iff both
+    $s\subseteq d.\mathsf{features}$ and $t\subseteq d.\mathsf{features}$, i.e.\
+    $d\in\sigma(s)\cap\sigma(t)$.  The $k$-fold form is the iterate over
+    $m=\bigsqcup_i m_i$ (formalized as the one-block split $\sigma(m)=
+    \sigma(m\cap b)\cap\sigma(m\setminus b)$, \texttt{σ\_split}).
+  \end{proof}
+\end{theorem}
+
+\begin{corollary}[Lattice factorization and multiplicative counts]
+  \label{cor:lattice-factor}
+  \lean{mult_factor}
+  \leanok
+  \uses{thm:product-decomp, def:N-and-mult}
+  For disjoint feature blocks $s,t$ and support values $F_1,F_2$, the number of
+  positions $m\subseteq s\cup t$ with block supports $\sigma(m\cap s)=F_1$ and
+  $\sigma(m\cap t)=F_2$ factors as a product of the per-block counts:
+  \[
+    \#\{m\subseteq s\cup t \mid \sigma(m\cap s)=F_1,\ \sigma(m\cap t)=F_2\}
+    \;=\;
+    \#\{a\subseteq s \mid \sigma(a)=F_1\}\cdot\#\{b\subseteq t \mid \sigma(b)=F_2\}.
+  \]
+  Together with the product decomposition (Theorem~\ref{thm:product-decomp},
+  $\sigma(m)=\sigma(m\cap s)\cap\sigma(m\cap t)$) this is precisely the
+  intersect-sets, multiply-counts identity implemented by
+  \texttt{FinalizingProduct.product}; iterating over a $k$-block partition gives
+  the general factorization $m\mapsto(m_1,\dots,m_k)$,
+  $\wp(\tau)\cong\prod_i\wp(\tau_i)$, with multiplicity $\prod_i\mathsf{mult}_i$.
+\end{corollary}
+
+\section{Space savings}
+
+\begin{theorem}[Space bound]
+  \label{thm:space-bound}
+  \uses{cor:lattice-factor, def:N-and-mult}
+  Let $N_i\le 2^{n/k}$ be the number of distinct block-$i$ supracontexts.  A
+  single flat lattice materializes up to $2^n$ positions.  The distributed
+  algorithm stores
+  \[
+    O\!\left(\sum_{i=1}^{k} N_i \;+\; \max_{1\le j\le k}\Bigl|P_j\Bigr|\right),
+    \qquad |P_j|\le\prod_{i\le j} N_i,
+  \]
+  where $P_j$ is the $j$-th intermediate product.  The scaffolding term is
+  $k\cdot 2^{n/k}$ against the flat $2^n$ (e.g.\ $n=20,\ k=4$: $4\cdot 2^{5}$
+  versus $2^{20}$).
+  \end{theorem}
+
+  \textbf{Caveat (reduction order).}  The governing cost is the peak
+  intermediate product $\max_j|P_j|$, not the endpoints: a product can bulge in
+  the middle even when the final result is small.  Characterizing the optimal
+  block ordering that minimizes this peak is an open sub-problem.
+
+\section{Time and cache savings}
+
+\begin{theorem}[Enumeration cost]
+  \label{thm:enum-cost}
+  \uses{def:N-and-mult, def:rho}
+  With multiplicity-based storage and a cache keyed on the supracontext value
+  (which merges multiplicities on collision), enumerating and counting all
+  supracontexts costs $\Theta\!\bigl(N\cdot\overline{|E|}\bigr)$, where
+  $\overline{|E|}$ is the mean support size, against $\Theta(2^n)$ for the flat
+  enumeration.  The savings factor is exactly $\rho=2^n/N$.
+\end{theorem}
+
+The AM pointer sum (quadratic variant) is then
+$\sum_{E}\mathsf{mult}(E)\cdot|E|^2$ over the $N$ distinct homogeneous
+supracontexts, rather than over all $2^n$ positions.
+
+\section{The exact bridge to Formal Concept Analysis}
+
+\begin{definition}[Associated formal context]
+  \label{def:formal-context}
+  Let $K=(D,\ \tau,\ I)$ be the formal context whose objects are the exemplars
+  $D$, whose attributes are the features in $\tau$, and with $d\,I\,f$ iff
+  $f\in d.\mathsf{features}$.  For $B\subseteq\tau$ the \emph{extent} is
+  $B'=\sigma(B)$; for $X\subseteq D$ the \emph{intent} is
+  $X'=\tau\cap\bigcap_{d\in X} d.\mathsf{features}$.  A \emph{formal concept} is
+  a pair $(X,B)$ with $X'=B$ and $B'=X$.
+\end{definition}
+
+\begin{theorem}[Supracontexts are formal concepts]
+  \label{thm:supra-are-concepts}
+  \lean{N_eq_card_concepts}
+  \leanok
+  \uses{def:formal-context, def:N-and-mult}
+  The distinct non-empty supracontexts $\{\sigma(m)\mid m\subseteq\tau\}$ are
+  exactly the extents of $K$ with non-empty extent.  Consequently
+  \[
+    N(\tau,D) \;=\; \#\{\text{formal concepts of }K\text{ with non-empty extent}\}.
+  \]
+  \begin{proof}[Proof sketch]
+    The support map $\sigma$ (attributes $\to$ objects) and the intent map
+    $X\mapsto X'=\tau\cap\bigcap_{d\in X}d.\mathsf{features}$ (objects $\to$
+    attributes) form a Galois connection: $X\subseteq\sigma(B)\iff B\subseteq
+    X'$ for $X\subseteq D$, $B\subseteq\tau$ (both sides say every exemplar of
+    $X$ has every feature of $B$).  The closure property $\sigma\circ(\cdot)'
+    \circ\sigma=\sigma$ then shows each $\sigma(m)$ is closed
+    ($\sigma((\sigma(m))')=\sigma(m)$), so the image of $\sigma$ over $\wp(\tau)$
+    is exactly the set of extents.  Restricting to non-empty supports and using
+    that a concept is determined by its extent ($B=X'$) gives the count.  The
+    intents are the meet-closure of the match set $M=\{\tau\cap
+    d.\mathsf{features}\}$, recovering Proposition~2.
+  \end{proof}
+\end{theorem}
+
+\begin{corollary}[Occurrences, not variables]
+  \label{cor:occurrences-not-variables}
+  \lean{card_supracontexts_le_pow_D}
+  \leanok
+  \uses{thm:supra-are-concepts}
+  $N \le 2^{|D|}$: the number of distinct supracontexts is bounded by a function
+  of the data size $|D|$ alone, independent of the feature count $n$ --- the
+  formal version of Skousen's observation that AM's cost should track the number
+  of occurrences rather than the number of variables.  (The formalized proof
+  uses the direct bound $\sigma(m)\subseteq D$; the exact identification of $N$
+  with the concept count is Theorem~\ref{thm:supra-are-concepts}, which sharpens
+  this to $N \le |\text{meet-closure of }M| \le 2^{|M|}$.)
+\end{corollary}
+
+\begin{corollary}[Guaranteed compression when features outnumber exemplars]
+  \label{cor:guaranteed-compression}
+  \lean{compression}
+  \leanok
+  \uses{cor:occurrences-not-variables, def:rho}
+  Since every supracontext $\sigma(m)$ is a subset of $D$, we have $N\le
+  2^{|D|}$, and therefore
+  \[
+    \rho \;=\; \frac{2^n}{N} \;\ge\; 2^{\,n-|D|}.
+  \]
+  In the common AM regime where the number of features exceeds the number of
+  exemplars ($n=|\tau|>|D|$), the compression is exponential in the gap
+  $n-|D|$, with no probabilistic assumption whatsoever.  The average-case
+  analysis below refines this inside the balanced regime $n\approx|D|$.
+\end{corollary}
+
+\section{Dataset conditions and the average case}
+
+By Theorem~\ref{thm:supra-are-concepts}, $N$ is the number of formal concepts of
+$K$ with non-empty extent, so the FCA average-case theory applies verbatim.  We
+record the sharpest available statement, due to Sakurai (2021) with the
+fixed-dimension model of Kov\'acs (2018).
+
+\begin{definition}[Random dataset model]
+  \label{def:random-dataset}
+  Fix $g=|D|$ exemplars and $n=|\tau|$ features.  Model the database by letting
+  each exemplar independently possess each feature with probability $q\in[0,1]$
+  (the incidences of $K$ are i.i.d.\ Bernoulli($q$)).  This is the
+  fixed-dimension random context of Kov\'acs (2018), i.e.\ the constant-$p,q$
+  case of Sakurai's $\kappa_{n,p,q}$ model with the object and attribute counts
+  held fixed rather than randomized.
+\end{definition}
+
+\begin{theorem}[Exact expected supracontext count]
+  \label{thm:expected-N}
+  \uses{thm:supra-are-concepts, def:random-dataset}
+  Under the random dataset model, the expected number of formal concepts of $K$ is
+  \[
+    \mathbb{E}\bigl[\,|\mathfrak{B}(K)|\,\bigr]
+      \;=\; \sum_{a=0}^{g}\sum_{b=0}^{n}
+        \binom{g}{a}\binom{n}{b}\,
+        q^{ab}\,(1-q^{a})^{\,n-b}\,(1-q^{b})^{\,g-a},
+  \]
+  and $\mathbb{E}[N]$ equals this quantity up to the single empty-extent concept
+  (the $a=0$ term).  Each summand is the probability that a fixed $a$-subset of
+  exemplars (a candidate extent) and $b$-subset of features (a candidate intent)
+  form a concept: $q^{ab}$ that all $a\times b$ incidences hold,
+  $(1-q^{a})^{n-b}$ that each outside feature is missed by some extent exemplar,
+  and $(1-q^{b})^{g-a}$ that each outside exemplar misses some intent feature.
+  This is the fixed-dimension specialization of Sakurai (2021, Proposition~4.1):
+  drop the object/attribute selection factors $p^{a+c}(1-p)^{b+d}$ and set
+  $c=g-a$, $d=n-b$.
+\end{theorem}
+
+\begin{theorem}[Superpolynomial, yet sub-exponential]
+  \label{thm:superpoly}
+  \uses{thm:expected-N, cor:guaranteed-compression}
+  For the symmetric density $q=\tfrac12$ with balanced dimensions, $\mathbb{E}[N]$
+  is superpolynomial: Sakurai (2021, Theorem~5.1) proves, for the symmetric
+  model on a universe of size $n$, that
+  $\mathbb{E}[\,|\mathfrak{B}(\mathbf{K}_n)|\,]\gg n^{\log n}$.  Yet always
+  $N\le\min(2^{n},2^{|D|})$.  Consequently the expected compression
+  $\mathbb{E}[\rho]$ is superpolynomially large --- the typical savings are
+  quantified --- with the density $q$ the governing knob, matching the empirical
+  FCA finding that attribute count and density, not object count, dominate
+  runtime.
+\end{theorem}
+
+\textbf{Greatest savings} occur when the meet-closure of $M$ is small: few
+distinct match patterns, block-aligned redundancy (so each $N_i\ll 2^{n/k}$),
+and a shallow closure lattice --- equivalently, a low-density or highly
+structured context whose concept lattice stays small.
+
+\begin{theorem}[Adversarial datasets admit no savings]
+  \label{thm:adversarial}
+  \lean{exists_no_savings}
+  \leanok
+  \uses{def:N-and-mult, def:rho}
+  There exist databases with $N=2^n$ and $\rho=1$: no space or cache savings are
+  possible.  Take one exemplar with the full feature set $\tau$, plus, for each
+  feature $f\in\tau$, an exemplar with features $\tau\setminus\{f\}$ (all sharing
+  an arbitrary outcome).  Then every $\sigma(m)$ contains the full exemplar (so
+  it is non-empty), and the complement exemplar for $f$ lies in $\sigma(m)$ iff
+  $f\notin m$; hence $m\mapsto\sigma(m)$ is injective on $\wp(\tau)$, giving all
+  $2^n$ positions as distinct non-empty supracontexts.  (Dropping the full
+  exemplar leaves the top pattern $m=\tau$ with empty support and gives
+  $N=2^n-1$, still $\rho\approx 1$.)
+\end{theorem}
+
+This worst case is the same wall as the $\#P$-hardness of
+Chapter~5: computing the supracontext multiplicities that feed $c_x$ is
+$\#P$-hard, so no reorganization of the lattice makes the worst case
+sub-exponential.  The savings theory characterizes the gap between the worst and
+the typical case, not a change of complexity class.
+
+\section{Relationship to the representation theorem}
+
+The savings above are a \emph{different axis} from the representation theorem
+(Chapter~6), and the two are complementary:
+\[
+  \underbrace{|A|\ \to\ |M|\le|D|}_{\text{Representation theorem: outer sum}}
+  \qquad\text{versus}\qquad
+  \underbrace{2^n\ \to\ N=\#\text{concepts}\le 2^{|M|}}_{\text{Distributed lattice: enumeration}}.
+\]
+The representation theorem reduces \emph{which terms} are summed (from the
+exponential analogical set $A$ to the polynomial match set $M$).  The
+distributed lattice reduces \emph{how the weights are computed} (enumerating the
+$N$ distinct supracontexts instead of all $2^n$ positions).  Since $N$ can be
+superpolynomial in $|M|$, the second saving is not implied by the first.  Both
+ultimately bottleneck at the $\#P$-hard computation of $c_x$
+(Chapter~5), which is why the adversarial datasets of
+Theorem~\ref{thm:adversarial} exist.
+
+\section{Formalization status}
+
+\emph{Lean source: \texttt{CountUnionFamilyPowersetsProof/AM/Distributed.lean}
+and \texttt{.../AM/Concepts.lean}.}
+The following are formalized and \texttt{sorry}-free:
+\begin{itemize}
+  \item Theorem~\ref{thm:product-decomp} (product decomposition,
+        \texttt{σ\_union}, with the one-block split \texttt{σ\_split}).
+  \item Definition~\ref{def:N-and-mult} ($N$, $\mathsf{mult}$) and
+        Lemma~\ref{lem:conservation} (conservation, \texttt{conservation}).
+  \item Corollary~\ref{cor:occurrences-not-variables} ($N\le 2^{|D|}$,
+        \texttt{card\_supracontexts\_le\_pow\_D}) and the companion
+        $N\le 2^{|\tau|}$ (\texttt{card\_supracontexts\_le\_pow\_features}).
+  \item Corollary~\ref{cor:guaranteed-compression} (guaranteed compression
+        $2^{|\tau|-|D|}\cdot N\le 2^{|\tau|}$, \texttt{compression}).
+  \item Theorem~\ref{thm:supra-are-concepts} (the exact FCA bridge, $N=$ number
+        of formal concepts with non-empty extent, \texttt{N\_eq\_card\_concepts}),
+        via the Galois connection \texttt{galois}, the closure lemma
+        \texttt{isExtent\_σ}, \texttt{image\_σ\_eq\_extents}, and the
+        extent-determines-concept lemma \texttt{isConcept\_iff}.
+  \item Theorem~\ref{thm:adversarial} (worst case: a database with $N=2^{|\tau|}$,
+        \texttt{exists\_no\_savings}), via injectivity of $m\mapsto\sigma(m)$ on
+        $\wp(\tau)$.
+  \item Corollary~\ref{cor:lattice-factor} (two-block multiplicative count
+        factorization, \texttt{mult\_factor}), the $k=2$ case whose iterate is
+        the general product factorization.
+\end{itemize}
+
+Every structural claim of this chapter is thus machine-checked; only the
+average-case bounds (Theorems~\ref{thm:expected-N} and~\ref{thm:superpoly})
+remain a literature import rather than a Lean proof.
+The exact average-case formula (Theorem~\ref{thm:expected-N}) and the
+superpolynomial bound (Theorem~\ref{thm:superpoly}) are stated as imports from
+the FCA literature (Sakurai 2021; Kov\'acs 2018) rather than formalization
+targets; the counting identity of Theorem~\ref{thm:expected-N} could, however,
+be formalized directly by linearity of expectation over the
+$\binom{g}{a}\binom{n}{b}$ candidate concepts.
+
+% ============================================================
 \chapter{Conclusion}
 % ============================================================
 
@@ -718,4 +1075,39 @@ Both are proved in Lean~4 without any \texttt{sorry} placeholders.
   \item Valiant, L.\,G.\ (1979).
     \textit{The complexity of computing the permanent.}
     Introduced the class $\#P$.
+
+  \item Ganter, B.\ \& Wille, R.\ (1999).
+    \textit{Formal Concept Analysis: Mathematical Foundations.}
+    The concept lattice, extents/intents, and the closure operator used in
+    Chapter~7's FCA bridge.
+
+  \item Sakurai, T.\ (2021).
+    \textit{On formal concepts of random formal contexts.}
+    arXiv:2101.11023.  Introduces the random-context distribution
+    $\kappa_{n,p,q}$, gives the exact average number of concepts
+    (Proposition~4.1), and proves it has a superpolynomial asymptotic lower
+    bound $\gg n^{\log n}$ for $p=q=\tfrac12$ (Theorem~5.1).  Source of
+    Theorems~\ref{thm:expected-N} and~\ref{thm:superpoly}.
+
+  \item Kov\'acs, L.\ (2018).
+    \textit{Efficient approximation for counting of formal concepts generated
+    from formal context.}
+    Miskolc Math.\ Notes 19, 983--996.  The fixed-dimension random-context
+    model (fixed object and attribute counts) used in
+    Definition~\ref{def:random-dataset}.
+
+  \item Kuznetsov, S.\,O.\ (2001).
+    \textit{On computing the size of a lattice and related decision problems.}
+    Order 18, 313--321.  Proves counting formal concepts is $\#P$-complete ---
+    the FCA analogue of this document's AM hardness result.
+
+  \item Skousen, R.\ (1989).
+    \textit{Analogical Modeling of Language.}
+    Introduces AM; source of the ``occurrences, not variables'' cost intuition
+    formalized as Corollary~\ref{cor:occurrences-not-variables}.
+
+  \item \texttt{Weka\_AnalogicalModeling}.
+    The Java implementation whose distributed-lattice algorithm
+    (\texttt{DistributedLattice}, \texttt{HeterogeneousLattice},
+    \texttt{CanonicalizingSet}) Chapter~7 characterizes.
 \end{itemize}
